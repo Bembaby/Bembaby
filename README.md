@@ -5,7 +5,9 @@
 
 Hey, thanks for stopping by. I'm a software engineer in Newark, and I try to put some creativity into everything I make.
 
-I built [FitTrack+](https://apps.apple.com/us/app/fittrack/id6756076614), a fitness app for iPhone and Apple Watch. Lately I've been fixing bugs in open source:
+Right now I'm working on [SafeKin](https://github.com/Bembaby/safekin) for my dad, so he can show his doctor what changed since the last visit. Go check it out, there's a [demo](https://safekin-demo.vercel.app/) too.
+
+I also built [FitTrack+](https://apps.apple.com/us/app/fittrack/id6756076614), a fitness app for iPhone and Apple Watch. Lately I've been fixing bugs in open source:
 
 - [Chart.js](https://github.com/chartjs/Chart.js/pull/12665): charts could go flat because 98 came out as 97.99999999999999
 - [React Hook Form](https://github.com/react-hook-form/react-hook-form/pull/14168): slow defaults could overwrite your form after a reset
