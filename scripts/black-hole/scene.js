@@ -18,19 +18,19 @@ const THEMES = {
   dark: {
     paper: "#0d1117",
     // From the gas moving away from us to the gas coming at us.
-    heat: ["#74102e", "#a81a35", "#d62b30", "#f5481f", "#ff6f1a", "#ff9524", "#ffb53c", "#ffd36b", "#ffecb8", "#ffffff", "#d3e9ff", "#9fcfff"],
-    gas: 0.85,
-    bloom: 0.55,
+    heat: ["#5a3fc4", "#7052dc", "#8566f0", "#9a7bfd", "#ab8fff", "#baa2ff", "#c8b4ff", "#d5c6ff", "#e2d7ff", "#eee7ff", "#f8f4ff", "#ffffff"],
+    gas: 0.9,
+    bloom: 0.75,
     halo: true,
-    stars: "#c9d6e8",
+    stars: "#ddd6fe",
   },
   light: {
     paper: "#ffffff",
-    heat: ["#a3173f", "#b81c38", "#cf2a2a", "#e03d12", "#e85a00", "#e87200", "#e58600", "#dc9200", "#4a9be0", "#2584dc", "#1a72cc", "#145fb4"],
-    gas: 0.55,
+    heat: ["#9c88e6", "#8f79e0", "#826ad9", "#765bd1", "#6a4dc7", "#5e40ba", "#5234a9", "#462a95", "#3a207f", "#2e1868", "#221150", "#170b38"],
+    gas: 0.6,
     bloom: 0,
     halo: false,
-    stars: "#8c95a0",
+    stars: "#a99fc9",
   },
 };
 
@@ -137,6 +137,9 @@ for (const theme of Object.values(THEMES)) {
     return a.map((v, k) => v + (b[k] - v) * (at % 1));
   });
 }
+// In light mode, whatever crosses in front of the hole is lit like it is in dark
+// mode, or it would be dark ink on black.
+const over = (theme, cam, x, y) => (Math.hypot(x - cam.x, y - cam.y) < HOLE ? THEMES.dark : theme);
 const colour = (theme, heat) => theme.table[Math.round(clamp(heat) * 255)];
 const css = (theme, heat, alpha) => {
   const [r, g, b] = colour(theme, heat);
@@ -295,7 +298,8 @@ function writeRing(ctx, theme, cam, time, { r, text }, side) {
     const warmth = heatOf(r, across);
     const alpha = (side === "back" ? 0.85 : 1) * (dim ? 0.66 : 1) * ease((1 - Math.abs(across)) / 0.17) * clamp(0.66 + 0.6 * warmth);
     if (alpha < 0.01) continue;
-    letter(ctx, theme, char, mix("x"), mix("y"), Math.atan2(b.y - a.y, b.x - a.x), mix("size"), warmth, alpha);
+    const [x, y] = [mix("x"), mix("y")];
+    letter(ctx, over(theme, cam, x, y), char, x, y, Math.atan2(b.y - a.y, b.x - a.x), mix("size"), warmth, alpha);
   }
 }
 
@@ -329,7 +333,7 @@ function drawCommits(ctx, theme, cam, time) {
           // They're brightest round the sides, where the writing turns away and
           // fades, and stay faint behind it everywhere else.
           const alpha = strength * fade * (p / pieces) ** 1.4 * (0.2 + 0.8 * Math.abs(across) ** 3) * clamp(0.35 + 0.65 * shift(r, across) ** 1.6, 0, 1.4);
-          ctx.strokeStyle = css(theme, heatOf(r, across) + 0.08, clamp(alpha));
+          ctx.strokeStyle = css(over(theme, cam, ...to), heatOf(r, across) + 0.08, clamp(alpha));
           ctx.lineWidth = 1.15 * near(cam, r, angle);
           ctx.beginPath();
           ctx.moveTo(...from);
@@ -448,8 +452,9 @@ function draw(target, themeName, cam, time) {
   const image = gas.createImageData(GAS.w, GAS.h);
   for (let i = 0; i < light.length; i++) {
     if (!light[i]) continue;
-    const [r, g, b] = colour(theme, heat[i]);
-    image.data.set([r, g, b, 255 * theme.gas * (1 - Math.exp(-1.35 * light[i]))], i * 4);
+    const lit = over(theme, cam, (((i % GAS.w) + 0.5) * VIEW.w) / GAS.w, ((Math.floor(i / GAS.w) + 0.5) * VIEW.h) / GAS.h);
+    const [r, g, b] = colour(lit, heat[i]);
+    image.data.set([r, g, b, 255 * lit.gas * (1 - Math.exp(-1.35 * light[i]))], i * 4);
   }
   gas.putImageData(image, 0, 0);
   ctx.drawImage(gasCanvas, 0, 0, VIEW.w, VIEW.h);

@@ -25,7 +25,7 @@ const CHROME =
 const MIN_STARS = 100;
 const LATEST = 4;
 const FPS = 20;
-const SCALE = 2;
+const SCALE = 1.75;
 const QUALITY = 50; // lower is better and bigger
 const STILL_AT = 6; // seconds in, for anyone who'd rather nothing moved
 
@@ -135,7 +135,10 @@ function encode(name) {
   const args = ["-v", "error", "-y", "-f", "image2pipe", "-c:v", "png", "-framerate", FPS, "-i", "-"];
   const { filter, range } = LEVELS[name];
   const colours = ["-vf", filter, "-color_range", range, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1"];
-  const svt = ["-c:v", "libsvtav1", "-preset", 6, "-crf", QUALITY, "-g", 9999, "-loop", 0];
+  // A whole frame every second. When someone comes back to the tab, the browser has
+  // to work forward from the last one, and with only one at the start of the loop
+  // that froze the page for over a second.
+  const svt = ["-c:v", "libsvtav1", "-preset", 6, "-crf", QUALITY, "-g", FPS, "-loop", 0];
   const ffmpeg = spawn("ffmpeg", [...args, ...colours, ...svt, join(OUT, `black-hole-${name}.avif`)].map(String), { stdio: ["pipe", "ignore", "pipe"] });
   let complaints = "";
   ffmpeg.stderr.on("data", (data) => (complaints += data));
