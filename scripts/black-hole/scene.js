@@ -7,19 +7,19 @@
 // at the right and come round the front first.
 
 const VIEW = { w: 880, h: 408 };
-const LOOP = 24; // seconds until it all repeats
+const LOOP = 16; // seconds until it all repeats
 const CAMERA = { distance: 21, zoom: 37.5 }; // zoom is pixels per unit at the hole
 const DISK = { inner: 3, outer: 9.6 };
-const RINGS = 10;
+const RINGS = 6;
 const SPIN = 0.5; // radians a second at the inside of the disk
-const TYPE = { front: 8.5, back: 6.7, advance: 0.6 }; // font sizes at the hole's distance
+const TYPE = { size: 8.8, advance: 0.6 }; // size at the hole's distance
 
 const THEMES = {
   dark: {
     paper: "#0d1117",
     // From the gas moving away from us to the gas coming at us.
     heat: ["#5a3fc4", "#7052dc", "#8566f0", "#9a7bfd", "#ab8fff", "#baa2ff", "#c8b4ff", "#d5c6ff", "#e2d7ff", "#eee7ff", "#f8f4ff", "#ffffff"],
-    gas: 0.9,
+    gas: 0.34,
     bloom: 0.75,
     halo: true,
     stars: "#ddd6fe",
@@ -27,7 +27,7 @@ const THEMES = {
   light: {
     paper: "#ffffff",
     heat: ["#9c88e6", "#8f79e0", "#826ad9", "#765bd1", "#6a4dc7", "#5e40ba", "#5234a9", "#462a95", "#3a207f", "#2e1868", "#221150", "#170b38"],
-    gas: 0.6,
+    gas: 0.16,
     bloom: 0,
     halo: false,
     stars: "#a99fc9",
@@ -44,10 +44,11 @@ const mod = (a, b) => ((a % b) + b) % b;
 // each other and it reads as something with depth.
 function cameraAt(time) {
   const t = (time / LOOP) * TAU;
-  const [elevation, roll] = [rad(13.1 + 1.8 * Math.sin(t)), rad(-6 + 1.6 * Math.cos(t))];
+  const [elevation, roll] = [rad(14.8 + 1.2 * Math.sin(t)), rad(-6 + 2.4 * Math.cos(t))];
   return {
+    time,
     x: VIEW.w / 2 + 3 * Math.cos(t),
-    y: 217 - Math.sin(t),
+    y: 207 - Math.sin(t),
     sinE: Math.sin(elevation),
     cosE: Math.cos(elevation),
     sinR: Math.sin(roll),
@@ -126,6 +127,24 @@ function shift(r, across) {
 const heatOf = (r, across) => (shift(r, across) * Math.sqrt(DISK.inner / r) - 0.2) / 1.05;
 const orbit = (r) => SPIN * (DISK.inner / r) ** 1.5; // radians a second
 
+// ------------------------------------------------------------------ The waves
+
+// Two spiral arms wind into the hole for ever, and every merge sends a shock
+// back out through the disk. Both light up the gas and lift what's floating on it.
+const arms = (r, angle, time) => Math.cos(2 * angle + 7.5 * Math.log(r) + (time / LOOP) * TAU * 4);
+function shock(r, time) {
+  const every = LOOP / latest.length;
+  const since = mod(time - 0.8 * every, every);
+  const front = DISK.inner - 0.6 + since * 3.4;
+  return Math.exp(-(((r - front) / 0.55) ** 2)) * ease(since / 0.2) * ease((3 - since) / 2);
+}
+function floating(cam, r, angle) {
+  const [x, y] = seen(cam, r, angle);
+  const swell = Math.sin(2 * angle + 0.35 * r + (cam.time / LOOP) * TAU * 3);
+  const lift = 0.13 * (r / 6) * swell + 0.1 * shock(r, cam.time);
+  return [x, y - lift * CAMERA.zoom * near(cam, r, angle)];
+}
+
 // -------------------------------------------------------------------- Colours
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -154,29 +173,29 @@ function hash(x, y, seed = 0) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-let weeks, rings, latest, brightness;
+// "sveltejs/svelte" says the same thing twice, "mdn/data" doesn't.
+function short(name) {
+  const [owner, repo] = name.split("/");
+  const [a, b] = [owner, repo].map((part) => part.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  return a.includes(b) || b.includes(a) ? repo : name;
+}
+
+let days, rings, latest;
 
 function setup(data) {
-  weeks = data.weeks;
   latest = data.latest;
 
-  // How bright each week's part of the disk is. Counts run from none to nearly a
-  // thousand, so this goes by how many digits they have, not the count itself.
-  const totals = weeks.map((days) => days.reduce((a, b) => a + b, 0));
-  const busiest = Math.log1p(Math.max(1, ...totals));
-  const levels = totals.map((count) => 0.3 + 0.7 * (Math.log1p(count) / busiest) ** 1.5);
-  brightness = Float32Array.from({ length: 512 }, (_, k) => {
-    const at = Math.min(weeks.length - 1.001, (k / 511) * (weeks.length - 1));
-    const i = Math.floor(at);
-    return levels[i] + (levels[i + 1] - levels[i]) * ease(at - i);
-  });
+  // How bright each day is, a week to a row. Counts run from none to hundreds, so
+  // this goes by how many digits they have, not the count itself.
+  const busiest = Math.log1p(Math.max(1, ...data.weeks.flat()));
+  days = data.weeks.map((week) => Array.from({ length: 7 }, (_, d) => Math.log1p(week[d] ?? 0) / busiest));
 
   // Deal the projects out from the outside, where the writing is biggest. It goes
   // round exactly once a loop, so the faster rings further in need more of it.
-  const radii = Array.from({ length: RINGS }, (_, i) => DISK.inner + 0.25 + (DISK.outer - DISK.inner - 0.4) * (i / (RINGS - 1)) ** 0.92).reverse();
+  const radii = Array.from({ length: RINGS }, (_, i) => 5.5 + 3.85 * (i / (RINGS - 1)) ** 0.95).reverse();
   const words = data.projects.map(({ name, pulls }) => [
-    ...[...name].map((char) => ({ char, dim: false })),
-    ...[...` ${pulls.map((p) => `#${p}`).join(" ")}   `].map((char) => ({ char, dim: true })),
+    ...[...short(name)].map((char) => ({ char, dim: false })),
+    ...[...` #${pulls.at(-1)}${pulls.length > 1 ? ` +${pulls.length - 1}` : ""}   `].map((char) => ({ char, dim: true })),
   ]);
   const share = radii.map((r) => (r * orbit(r)) / near(cameraAt(0), r, Math.PI / 2));
   const [all, letters] = [share.reduce((a, b) => a + b), words.reduce((sum, word) => sum + word.length, 0)];
@@ -198,9 +217,18 @@ function noise(r, turn, around, seed) {
   const j1 = (j + 1) % around;
   return (hash(i, j, seed) * (1 - f) + hash(i + 1, j, seed) * f) * (1 - g) + (hash(i, j1, seed) * (1 - f) + hash(i + 1, j1, seed) * f) * g;
 }
-// Long streaks: fine across the disk, stretched out around it.
-const streaks = (r, turn, seed) =>
-  0.36 * noise(r * 1.9, turn, 5, seed) + 0.32 * noise(r * 5, turn, 9, seed + 1) + 0.2 * noise(r * 12, turn, 17, seed + 2) + 0.12 * noise(r * 26, turn, 31, seed + 3);
+// The gas is my contribution graph wound round the hole: a ring for every week,
+// with this week on the inside, and a patch for every day, brighter the more I
+// did. A bit of finer grain on top makes it look like it's flowing.
+function graph(r, turn) {
+  const week = clamp((r - DISK.inner) / (DISK.outer - DISK.inner), 0, 0.9999) * (days.length - 1);
+  const w = Math.floor(week);
+  const day = mod(turn + w * 0.38197, 1) * 7;
+  const next = mod(turn + (w + 1) * 0.38197, 1) * 7;
+  const on = (row, at) => row[Math.floor(at)] + (row[(Math.floor(at) + 1) % 7] - row[Math.floor(at)]) * ease(at % 1);
+  return on(days[w], day) + (on(days[w + 1], next) - on(days[w], day)) * ease(week - w);
+}
+const texture = (r, turn, seed) => 0.62 * graph(r, turn) ** 1.4 + 0.24 * noise(r * 2.2, turn, 5, seed) + 0.14 * noise(r * 9, turn, 17, seed + 1);
 
 // The inside goes round faster than the outside, so one pattern would wind
 // itself up for ever. Two copies take turns fading in and out, half a loop
@@ -211,53 +239,97 @@ const life = (time, offset) => {
   return { age: (t - 0.5) * LOOP, strength: Math.sin(Math.PI * t) ** 2 };
 };
 
-const GAS = { w: 1320, h: 612 };
-const light = new Float32Array(GAS.w * GAS.h);
-const heat = new Float32Array(GAS.w * GAS.h);
+// How much light the gas gives off along one line of sight, how hot it looks, and
+// where on the disk most of it comes from.
+function gasAt(cam, time, copies, px, py) {
+  const [sx, sy] = [px - cam.x, cam.y - py];
+  const [x, y] = [sx * cam.cosR + sy * cam.sinR, -sx * cam.sinR + sy * cam.cosR];
+  const size = Math.hypot(x, y) || 1;
+  const ray = Math.min(RAYS - 1, Math.floor((Math.atan(size / (CAMERA.distance * CAMERA.zoom)) / WIDEST) * RAYS));
+  let [light, hot, through, most, from] = [0, 0, 1, 0, 0];
+  // It meets the plane of the disk every half turn. The first two are the disk
+  // itself and its underside; any after that are too thin to see.
+  let turn = Math.atan2(cam.sinE, (-y / size) * cam.cosE);
+  for (let times = 0; times < 2; times++, turn += Math.PI) {
+    if (times && size < HOLE * 1.14) break; // the ring of light covers the underside here
+    const r = reach(ray, turn);
+    if (!(r > DISK.inner && r < DISK.outer)) continue;
+    const towards = Math.cos(turn) * cam.cosE - Math.sin(turn) * (y / size) * cam.sinE;
+    const angle = Math.atan2(towards, Math.sin(turn) * (x / size));
+    let pattern = 0;
+    for (const { age, strength, seed } of copies) pattern += strength * texture(r, (angle - orbit(r) * age) / TAU, seed);
+    const contrast = clamp((pattern - 0.14) / 0.42);
+    const edge = ease((r - DISK.inner) / 0.3) * ease((DISK.outer - r) / 3.4);
+    const across = Math.cos(angle);
+    const wave = 0.5 + 0.5 * arms(r, angle, time);
+    const jolt = shock(r, time);
+    const g = edge * through * (DISK.inner / r) ** 0.8 * (0.1 + 0.34 * contrast + 1.9 * wave ** 3 * (0.35 + 0.65 * contrast) + 1.3 * jolt) * shift(r, across) ** 1.8;
+    light += g;
+    hot += g * (heatOf(r, across) + 0.14 * (wave - 0.5) + 0.2 * jolt);
+    if (g > most) [most, from] = [g, r];
+    through *= 1 - edge * (0.35 + 0.4 * contrast);
+  }
+  return { light, heat: light ? hot / light : 0, r: from };
+}
+
+// A soft glow for the characters to sit in.
+const GLOW = { w: 330, h: 153 };
+const glow = Array(GLOW.w * GLOW.h);
+
+// The gas itself is drawn in text, on a grid that never moves. Dim gas gets light
+// characters and bright gas heavy ones, and in between they lean the way it flows.
+const GRID = { size: 8.8, w: 8.8 * 0.6, h: 8.5 };
+GRID.cols = Math.floor(VIEW.w / GRID.w);
+GRID.rows = Math.floor(VIEW.h / GRID.h);
+const LEAN = ["-", "\\", "|", "/"];
+const RAMP = [[0.07, "."], [0.14, ":"], [0.23, null], [0.4, "+"], [0.52, "*"], [0.64, "#"], [0.77, "%"], [0.88, "@"]];
+let cells = [];
 
 function traceGas(cam, time) {
   const copies = COPIES.map(([offset, seed]) => ({ ...life(time, offset), seed }));
-  const scale = VIEW.w / GAS.w;
-  for (let i = 0; i < light.length; i++) {
-    const [sx, sy] = [((i % GAS.w) + 0.5) * scale - cam.x, cam.y - (Math.floor(i / GAS.w) + 0.5) * scale];
-    const [x, y] = [sx * cam.cosR + sy * cam.sinR, -sx * cam.sinR + sy * cam.cosR];
-    const size = Math.hypot(x, y) || 1;
-    const ray = Math.min(RAYS - 1, Math.floor((Math.atan(size / (CAMERA.distance * CAMERA.zoom)) / WIDEST) * RAYS));
-    let [sum, hot, through] = [0, 0, 1];
-    // It meets the plane of the disk every half turn. The first two are the disk
-    // itself and its underside; any after that are too thin to see.
-    let turn = Math.atan2(cam.sinE, (-y / size) * cam.cosE);
-    for (let times = 0; times < 2; times++, turn += Math.PI) {
-      const r = reach(ray, turn);
-      if (!(r > DISK.inner && r < DISK.outer)) continue;
-      const towards = Math.cos(turn) * cam.cosE - Math.sin(turn) * (y / size) * cam.sinE;
-      const angle = Math.atan2(towards, Math.sin(turn) * (x / size));
-      let pattern = 0;
-      for (const { age, strength, seed } of copies) pattern += strength * streaks(r, (angle - orbit(r) * age) / TAU, seed);
-      const contrast = clamp((pattern - 0.3) / 0.4);
-      const edge = ease((r - DISK.inner) / 0.3) * ease((DISK.outer - r) / 4.6);
-      const across = Math.cos(angle);
-      const week = brightness[Math.floor(((r - DISK.inner) / (DISK.outer - DISK.inner)) * 511)];
-      const g = edge * through * (DISK.inner / r) * week * (0.22 + 1.25 * contrast ** 1.5) * shift(r, across) ** 2;
-      sum += g;
-      hot += g * (heatOf(r, across) + 0.12 * (contrast - 0.5));
-      through *= 1 - edge * (0.35 + 0.5 * contrast);
+  const scale = VIEW.w / GLOW.w;
+  for (let i = 0; i < glow.length; i++) glow[i] = gasAt(cam, time, copies, ((i % GLOW.w) + 0.5) * scale, (Math.floor(i / GLOW.w) + 0.5) * scale);
+
+  cells = [];
+  for (let row = 0; row < GRID.rows; row++) {
+    for (let col = 0; col < GRID.cols; col++) {
+      const [x, y] = [(col + 0.5) * GRID.w, (row + 0.5) * GRID.h];
+      const [a, b, c, d] = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) => gasAt(cam, time, copies, x + (dx * GRID.w) / 4, y + (dy * GRID.h) / 4));
+      const light = (a.light + b.light + c.light + d.light) / 4;
+      const far = Math.hypot(x - cam.x, y - cam.y) / HOLE;
+      if (far < 1 && light < 0.05) {
+        // Inside the hole, the same spiral goes on down for ever.
+        const deep = Math.cos(3 * Math.atan2(y - cam.y, x - cam.x) - 8 * Math.log(far + 0.03) - (time / LOOP) * TAU * 6);
+        const dim = ease((deep + 0.1) / 1.1) * ease((0.96 - far) / 0.22) * ease((far - 0.05) / 0.25);
+        if (dim > 0.08) cells.push({ x, y, char: ".:-+*"[Math.min(4, Math.floor(dim * 5))], heat: 0.02 + 0.26 * dim, alpha: 0.62 * dim });
+        continue;
+      }
+      const bright = (1 - Math.exp(-1.25 * light)) ** 0.9;
+      if (bright < RAMP[0][0]) continue;
+      // Gas flows along a line of equal distance from the hole.
+      const slope = Math.atan2(-(b.r - a.r) / GRID.w, (d.r - c.r) / GRID.h);
+      const lean = LEAN[mod(Math.round(slope / (Math.PI / 4)), 4)];
+      const heat = (a.heat * a.light + b.heat * b.light + c.heat * c.light + d.heat * d.light) / (4 * light);
+      const alpha = clamp(0.3 + 0.85 * bright);
+      // Each character fades into the next one up, so nothing flickers.
+      const i = RAMP.findLastIndex(([from]) => bright >= from);
+      const next = RAMP[i + 1] ? ease((bright - RAMP[i + 1][0] + 0.035) / 0.035) : 0;
+      if (next < 1) cells.push({ x, y, char: RAMP[i][1] ?? lean, heat, alpha: alpha * (1 - next) * (i ? 1 : ease((bright - RAMP[0][0]) / 0.03)) });
+      if (next > 0) cells.push({ x, y, char: RAMP[i + 1][1] ?? lean, heat, alpha: alpha * next });
     }
-    light[i] = sum;
-    heat[i] = sum ? hot / sum : 0;
   }
 }
 
 // --------------------------------------------------------------- The writing
 
-// The picture of half a ring, left to right, with how many letters fit up to
-// each point. Things further away are smaller, so more of them fit.
-function halfRing(cam, r, side) {
+// The front half of a ring, left to right, with how many letters fit up to each
+// point. Things further away are smaller, so more of them fit.
+function frontOf(cam, r) {
   const points = [];
   for (let k = 0; k <= 160; k++) {
-    const angle = (side === "front" ? 1 : -1) * Math.PI * (1 - k / 160);
-    const [x, y] = seen(cam, r, angle);
-    const size = TYPE[side] * near(cam, r, angle);
+    const angle = Math.PI * (1 - k / 160);
+    const [x, y] = floating(cam, r, angle);
+    const size = TYPE.size * near(cam, r, angle);
     const last = points.at(-1);
     points.push({ x, y, angle, size, at: last ? last.at + Math.hypot(x - last.x, y - last.y) / (size * TYPE.advance) : 0 });
   }
@@ -266,7 +338,7 @@ function halfRing(cam, r, side) {
   return points;
 }
 
-function letter(ctx, theme, char, x, y, slope, size, warmth, alpha) {
+function letter(ctx, theme, { char, x, y, slope, size, warmth, alpha }) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(slope);
@@ -282,10 +354,11 @@ function letter(ctx, theme, char, x, y, slope, size, warmth, alpha) {
   ctx.restore();
 }
 
-function writeRing(ctx, theme, cam, time, { r, text }, side) {
-  const points = halfRing(cam, r, side);
-  // The front comes round from the right, and the back goes the other way.
-  const moved = (side === "front" ? -1 : 1) * (time / LOOP) * text.length + Math.round(r * 137.5);
+// Names form out of the gas on the right, come round the front and break up again.
+function lettersOn(cam, time, { r, text }) {
+  const letters = [];
+  const points = frontOf(cam, r);
+  const moved = Math.round(r * 137.5) - (time / LOOP) * text.length;
   let k = 0;
   for (let i = Math.ceil(points[0].at - moved); i + moved < points.at(-1).at; i++) {
     const { char, dim } = text[mod(i, text.length)];
@@ -296,54 +369,11 @@ function writeRing(ctx, theme, cam, time, { r, text }, side) {
     const mix = (key) => a[key] + (b[key] - a[key]) * f;
     const across = Math.cos(mix("angle"));
     const warmth = heatOf(r, across);
-    const alpha = (side === "back" ? 0.85 : 1) * (dim ? 0.66 : 1) * ease((1 - Math.abs(across)) / 0.17) * clamp(0.66 + 0.6 * warmth);
-    if (alpha < 0.01) continue;
-    const [x, y] = [mix("x"), mix("y")];
-    letter(ctx, over(theme, cam, x, y), char, x, y, Math.atan2(b.y - a.y, b.x - a.x), mix("size"), warmth, alpha);
+    const formed = ease((1 - Math.abs(across)) / 0.17);
+    const alpha = formed * (dim ? 0.68 : 1) * clamp(0.8 + 0.5 * warmth);
+    if (formed > 0.01) letters.push({ char, x: mix("x"), y: mix("y"), slope: Math.atan2(b.y - a.y, b.x - a.x), size: mix("size"), warmth: warmth + 0.2, alpha, formed });
   }
-}
-
-// ---------------------------------------------------------------- The commits
-
-// Each week is an orbit and each day is a streak on it, longer the more I did.
-function drawCommits(ctx, theme, cam, time) {
-  const busiest = Math.log1p(Math.max(1, ...weeks.flat()));
-  ctx.lineCap = "butt";
-  weeks.forEach((days, w) => {
-    const r = DISK.inner + 0.06 + ((DISK.outer - DISK.inner - 0.1) * w) / (weeks.length - 1);
-    const orbitPoints = Array.from({ length: 240 }, (_, k) => seen(cam, r, (k / 240) * TAU));
-    const place = (angle) => {
-      const at = mod(angle / TAU, 1) * 240;
-      const [a, b] = [orbitPoints[Math.floor(at) % 240], orbitPoints[(Math.floor(at) + 1) % 240]];
-      return [a[0] + (b[0] - a[0]) * (at % 1), a[1] + (b[1] - a[1]) * (at % 1)];
-    };
-    const fade = ease((DISK.outer + 0.4 - r) / 5);
-    for (const [c, [offset]] of COPIES.entries()) {
-      const { age, strength } = life(time, offset);
-      days.forEach((count, d) => {
-        if (!count) return;
-        const long = (0.12 + 0.8 * (Math.log1p(count) / busiest)) * (TAU / 7);
-        const head = orbit(r) * age + (d / 7) * TAU + w * 2.39996 + c * 1.1;
-        const pieces = Math.max(4, Math.ceil(long / 0.05));
-        let from = place(head - long);
-        for (let p = 1; p <= pieces; p++) {
-          const angle = head - long * (1 - p / pieces);
-          const to = place(angle);
-          const across = Math.cos(angle);
-          // They're brightest round the sides, where the writing turns away and
-          // fades, and stay faint behind it everywhere else.
-          const alpha = strength * fade * (p / pieces) ** 1.4 * (0.2 + 0.8 * Math.abs(across) ** 3) * clamp(0.35 + 0.65 * shift(r, across) ** 1.6, 0, 1.4);
-          ctx.strokeStyle = css(over(theme, cam, ...to), heatOf(r, across) + 0.08, clamp(alpha));
-          ctx.lineWidth = 1.15 * near(cam, r, angle);
-          ctx.beginPath();
-          ctx.moveTo(...from);
-          ctx.lineTo(...to);
-          ctx.stroke();
-          from = to;
-        }
-      });
-    }
-  });
+  return letters;
 }
 
 // ----------------------------------------------------------------- Falling in
@@ -361,13 +391,14 @@ function plunge(cam) {
   return points;
 }
 
-function drawFalling(ctx, theme, cam, time) {
+function lettersFalling(cam, time) {
+  const letters = [];
   const path = plunge(cam);
   const length = path.at(-1).at;
   const every = LOOP / latest.length;
   const size = 10.4;
   latest.forEach(({ name, number }, i) => {
-    const text = [...`${name} #${number}`];
+    const text = [...`${short(name)} #${number}`];
     const t = mod(time - i * every, LOOP) / (every * 1.25);
     const head = (length * 0.72 + text.length * size * TYPE.advance) * (0.75 * t + 0.25 * t * t);
     text.forEach((char, k) => {
@@ -382,9 +413,10 @@ function drawFalling(ctx, theme, cam, time) {
       const alpha = ease(p / 0.12) * ease((0.95 - p) / 0.36);
       if (alpha < 0.01) return;
       const slope = Math.atan2(from.y - to.y, from.x - to.x);
-      letter(ctx, { ...THEMES.dark, halo: false }, char, from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, slope, size * (1 - 0.15 * p), 0.76 - 0.62 * p ** 1.4, alpha);
+      letters.push({ char, x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f, slope, size: size * (1 - 0.15 * p), warmth: 0.76 - 0.62 * p ** 1.4, alpha, formed: alpha });
     });
   });
+  return letters;
 }
 
 // The ring of light round the hole flares as each one goes in.
@@ -415,7 +447,7 @@ function drawStars(ctx, theme, cam) {
   const bend = Math.sqrt(2 / CAMERA.distance) * CAMERA.distance * CAMERA.zoom;
   ctx.fillStyle = theme.stars;
   for (let i = 0; i < 90; i++) {
-    const [x, y] = [(hash(i, 4) - 0.5) * VIEW.w * 1.1 + (cam.x - VIEW.w / 2) * 7, (hash(i, 5) - 0.5) * VIEW.h * 1.2 + (cam.sinE - 0.227) * 420];
+    const [x, y] = [(hash(i, 4) - 0.5) * VIEW.w * 1.1 + (cam.x - VIEW.w / 2) * 7, (hash(i, 5) - 0.5) * VIEW.h * 1.2 + (cam.sinE - 0.255) * 600];
     const from = Math.hypot(x, y) || 1;
     const to = (from + Math.sqrt(from ** 2 + 0.6 * bend ** 2)) / 2;
     ctx.globalAlpha = 0.25 + 0.65 * hash(i, 9);
@@ -429,7 +461,31 @@ function drawStars(ctx, theme, cam) {
 // ------------------------------------------------------------------ All of it
 
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
-const gasCanvas = canvas(GAS.w, GAS.h);
+const glowCanvas = canvas(GLOW.w, GLOW.h);
+const text = canvas(1, 1);
+
+// The gas as characters, thinned out wherever there's a name to read.
+function drawCells(target, theme, cam, letters) {
+  const scale = target.width / VIEW.w;
+  Object.assign(text, { width: target.width, height: target.height });
+  const ctx = text.getContext("2d");
+  ctx.scale(scale, scale);
+  ctx.font = `500 ${GRID.size}px Plex`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const { x, y, char, heat, alpha } of cells) {
+    ctx.fillStyle = css(over(theme, cam, x, y), heat, alpha);
+    ctx.fillText(char, x, y);
+  }
+  ctx.globalCompositeOperation = "destination-out";
+  for (const { x, y, slope, size, formed } of letters) {
+    ctx.globalAlpha = 0.93 * formed;
+    ctx.beginPath();
+    ctx.arc(x + size * (0.3 * Math.cos(slope) + 0.3 * Math.sin(slope)), y + size * (0.3 * Math.sin(slope) - 0.3 * Math.cos(slope)), size * 0.68, 0, TAU);
+    ctx.fill();
+  }
+  target.getContext("2d").drawImage(text, 0, 0, VIEW.w, VIEW.h);
+}
 
 function draw(target, themeName, cam, time) {
   const theme = THEMES[themeName];
@@ -448,28 +504,28 @@ function draw(target, themeName, cam, time) {
   ctx.fill();
   drawRim(ctx, theme, cam, time);
 
-  const gas = gasCanvas.getContext("2d");
-  const image = gas.createImageData(GAS.w, GAS.h);
-  for (let i = 0; i < light.length; i++) {
-    if (!light[i]) continue;
-    const lit = over(theme, cam, (((i % GAS.w) + 0.5) * VIEW.w) / GAS.w, ((Math.floor(i / GAS.w) + 0.5) * VIEW.h) / GAS.h);
-    const [r, g, b] = colour(lit, heat[i]);
-    image.data.set([r, g, b, 255 * lit.gas * (1 - Math.exp(-1.35 * light[i]))], i * 4);
-  }
-  gas.putImageData(image, 0, 0);
-  ctx.drawImage(gasCanvas, 0, 0, VIEW.w, VIEW.h);
+  const small = glowCanvas.getContext("2d");
+  const image = small.createImageData(GLOW.w, GLOW.h);
+  glow.forEach(({ light, heat }, i) => {
+    if (!light) return;
+    const lit = over(theme, cam, (((i % GLOW.w) + 0.5) * VIEW.w) / GLOW.w, ((Math.floor(i / GLOW.w) + 0.5) * VIEW.h) / GLOW.h);
+    image.data.set([...colour(lit, heat), 255 * lit.gas * (1 - Math.exp(-light))], i * 4);
+  });
+  small.putImageData(image, 0, 0);
+  ctx.drawImage(glowCanvas, 0, 0, VIEW.w, VIEW.h);
 
-  drawCommits(ctx, theme, cam, time);
-  for (const ring of rings) writeRing(ctx, theme, cam, time, ring, "back");
-  drawFalling(ctx, theme, cam, time);
-  for (const ring of [...rings].reverse()) writeRing(ctx, theme, cam, time, ring, "front");
+  const letters = rings.flatMap((ring) => lettersOn(cam, time, ring));
+  const falling = lettersFalling(cam, time);
+  drawCells(target, theme, cam, [...letters, ...falling]);
+  for (const l of falling) letter(ctx, { ...THEMES.dark, halo: false }, l);
+  for (const l of letters.reverse()) letter(ctx, over(theme, cam, l.x, l.y), l);
 
   // Whatever is bright bleeds a little light into everything around it.
   if (theme.bloom) {
     const copy = canvas(target.width / 4, target.height / 4);
-    const small = copy.getContext("2d");
-    small.filter = "brightness(1.15) contrast(1.35)";
-    small.drawImage(target, 0, 0, copy.width, copy.height);
+    const bright = copy.getContext("2d");
+    bright.filter = "brightness(1.15) contrast(1.35)";
+    bright.drawImage(target, 0, 0, copy.width, copy.height);
     ctx.globalCompositeOperation = "screen";
     for (const [size, amount] of [[3, 0.35], [14, 0.6]]) {
       ctx.globalAlpha = theme.bloom * amount;

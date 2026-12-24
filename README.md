@@ -11,7 +11,7 @@
 
 Hey, I'm a software engineer in Newark, and I try to put some creativity into everything I make.
 
-Those are my merged open source PRs orbiting a black hole. The streaks are my contribution graph. [Code's here](scripts/black-hole).
+Those are my merged open source PRs orbiting a black hole. The ASCII is my contribution graph. [Code's here](scripts/black-hole).
 
 A few of the fixes:
 

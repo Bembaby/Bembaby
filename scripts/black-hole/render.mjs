@@ -4,9 +4,9 @@
 //
 // The disk is written out of the pull requests I've had merged into other
 // people's projects, with the biggest ones furthest out, where there's room to
-// read them. The streaks of light between them are my last year of
-// contributions: an orbit for every week, with this week next to the hole, and a
-// streak for every day. The latest few merges fall in. scene.js does the drawing.
+// read them. The gas they float on is my last year of contributions, in ASCII: a
+// ring for every week, with this week next to the hole, and a patch for every
+// day. The latest few merges fall in. scene.js does the drawing.
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,10 +24,10 @@ const CHROME =
 
 const MIN_STARS = 100;
 const LATEST = 4;
-const FPS = 20;
+const FPS = 60;
 const SCALE = 1.75;
-const QUALITY = 50; // lower is better and bigger
-const STILL_AT = 6; // seconds in, for anyone who'd rather nothing moved
+const QUALITY = 56; // lower is better and bigger
+const STILL_AT = 12; // seconds in, for anyone who'd rather nothing moved
 
 // ------------------------------------------------------------------ My GitHub
 
@@ -89,7 +89,9 @@ async function contributions() {
 // ------------------------------------------------------------------- A browser
 
 async function openBrowser(profile) {
-  const chrome = spawn(CHROME, ["--headless=new", "--no-first-run", "--hide-scrollbars", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
+  // Only one tab can be in front, and Chrome slows the others down unless it's told not to.
+  const awake = ["--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows"];
+  const chrome = spawn(CHROME, ["--headless=new", "--no-first-run", "--hide-scrollbars", ...awake, "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
   const failed = new Promise((_, reject) => chrome.once("error", reject).once("exit", (code) => reject(new Error(`Chrome stopped with ${code}`))));
   failed.catch(() => {});
   const portFile = join(profile, "DevToolsActivePort");
@@ -135,10 +137,10 @@ function encode(name) {
   const args = ["-v", "error", "-y", "-f", "image2pipe", "-c:v", "png", "-framerate", FPS, "-i", "-"];
   const { filter, range } = LEVELS[name];
   const colours = ["-vf", filter, "-color_range", range, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1"];
-  // A whole frame every second. When someone comes back to the tab, the browser has
-  // to work forward from the last one, and with only one at the start of the loop
-  // that froze the page for over a second.
-  const svt = ["-c:v", "libsvtav1", "-preset", 6, "-crf", QUALITY, "-g", FPS, "-loop", 0];
+  // A whole frame every half second. When someone comes back to the tab, the browser
+  // has to work forward from the last one, and with only one at the start of the
+  // loop that froze the page for over a second.
+  const svt = ["-c:v", "libsvtav1", "-preset", 6, "-crf", QUALITY, "-g", FPS / 2, "-loop", 0];
   const ffmpeg = spawn("ffmpeg", [...args, ...colours, ...svt, join(OUT, `black-hole-${name}.avif`)].map(String), { stdio: ["pipe", "ignore", "pipe"] });
   let complaints = "";
   ffmpeg.stderr.on("data", (data) => (complaints += data));
