@@ -7,5 +7,5 @@ https://openfontlicense.org/open-font-license-official-text/
 - IBM Plex Mono: Copyright 2017 IBM Corp.
   https://github.com/IBM/plex
 
-scripts/black-hole.mjs embeds IBM Plex Mono in the images it draws, and
+scripts/black-hole draws with IBM Plex Mono, and
 scripts/card.mjs embeds both in the older banner.
